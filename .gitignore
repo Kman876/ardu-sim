@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+traces/
+.vibe-wise/
+learn/weights_rl_tmp.json
+learn/weights_rl_start.json
+learn/weights_hi_margin.json
+learn/weights_mid_margin.json
+learn/net_v1_backup.py
+carla.lock

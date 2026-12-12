@@ -1,0 +1,72 @@
+# ArduPilot Rover params for the CARLA G22E kart (same file for every rig and scenario; loaded with -w --defaults)
+FRAME_CLASS 1
+FRAME_TYPE 0
+SERVO1_FUNCTION 26
+SERVO3_FUNCTION 70
+SERVO1_MIN 1000
+SERVO1_MAX 2000
+SERVO1_TRIM 1500
+SERVO3_MIN 1000
+SERVO3_MAX 2000
+SERVO3_TRIM 1500
+RC1_MIN 1000
+RC1_MAX 2000
+RC3_MIN 1000
+RC3_MAX 2000
+# no mode switch channel: modes are set over MAVLink only
+MODE_CH 0
+# cart: 2.9 m turn radius, 24 km/h cap, full throttle 1.7 m/s2 with 0.15/s drag -> 3.5 m/s needs ~31% throttle
+TURN_RADIUS 2.9
+CRUISE_SPEED 3.5
+CRUISE_THROTTLE 31
+WP_SPEED 3.5
+WP_RADIUS 2
+# cart coasts (drag 0.15/s) unless braked: stronger P so overspeed is braked away quickly
+ATC_SPEED_P 0.6
+ATC_STR_RAT_FF 0.75
+# cart limits (cart_body: 1.7 m/s2 full throttle, 3.5 m/s2 full brake) so stopping distances are realistic
+ATC_ACCEL_MAX 1.5
+ATC_DECEL_MAX 3.0
+# below ATC_STOP_SPEED Rover outputs zero throttle; the cart model only has 0.15/s linear drag, so from the default 0.1 m/s it
+# coasted ~0.7 m (into obstacles). Keep braking down to 0.02 m/s (coast <= 0.13 m)
+ATC_STOP_SPEED 0.02
+# MAVLink proximity (OBSTACLE_DISTANCE) + simple avoidance + BendyRuler path planning
+PRX1_TYPE 2
+# Proximity range ceiling, metres. 0 = backend default, which clips the long view we now send.
+# Must match perception/rigs.py MAX_M and the max_distance in sitl/run.py's OBSTACLE_DISTANCE.
+PRX1_MAX 100
+AVOID_ENABLE 2
+AVOID_MARGIN 1.92
+# Was 2.5 m, justified longitudinally: bumper 1.19 m ahead of the centre + ~0.6 m measured creep while braking + buffer.
+# That rationale sized the margin for stopping HEAD-ON, but the same number also sets the LATERAL clearance BendyRuler
+# keeps when steering past something, and 2.5 m does not fit a 3.35 m lane. 1.92 m is the lateral requirement (rules/hug.pl),
+# now ABOVE the 1.79 m head-on stopping need, so the two no longer contradict. The 1 m gap comes from UK
+# driving instruction (a car door's width); 0.5 m is the tight gap and carries a 10 mph cap in the policy.
+# AVOID_BEHAVE left at the Rover default (stop). Slide is wrong for a non-holonomic cart: AC_Avoid::adjust_speed turns the
+# remaining sideways velocity into forward speed, so the cart crept through a fake wall
+# the cart has no reverse; also AC_Avoid::adjust_speed compares the backup-velocity angle with the heading without wrapping
+# the difference, so on this ~190 deg road an obstacle behind turned "back away" into a reverse command (= full brake, stuck)
+AVOID_BACKUP_SPD 0
+# default 0.25 Hz proximity low-pass lags ~2 m at 3.5 m/s; 2 Hz lags ~0.3 m
+PRX_FILT 2
+OA_TYPE 1
+# Both margins come from rules/hug.pl choose_margin/1: obstacle_half 0.32 + cart_half 0.60 + hug gap 1.00 = 1.92 m.
+# They must be equal; two different margins is how the old 2.5/3.0 configuration contradicted itself (and 2.5 did not
+# fit the 3.35 m lane at all, which is why the cart left the road to avoid a trash can).
+OA_MARGIN_MAX 1.92
+# no RC transmitter / GCS link loss handling in the sim harness
+FS_THR_ENABLE 0
+FS_GCS_ENABLE 0
+INS_ACC2OFFS_X 0.001
+INS_ACC2OFFS_Y 0.001
+INS_ACC2OFFS_Z 0.001
+INS_ACC2SCAL_X 1.001
+INS_ACC2SCAL_Y 1.001
+INS_ACC2SCAL_Z 1.001
+INS_ACCOFFS_X 0.001
+INS_ACCOFFS_Y 0.001
+INS_ACCOFFS_Z 0.001
+INS_ACCSCAL_X 1.001
+INS_ACCSCAL_Y 1.001
+INS_ACCSCAL_Z 1.001
+LOG_DISARMED 0
