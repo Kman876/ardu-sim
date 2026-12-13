@@ -353,5 +353,7 @@ passed to `_bin3`. The progress note from 2026-11-20 was written before the fix.
 
 ### 2026-12-12 23:54 — Extended scenarios (parked_car)
 - **parked_car 3/3 PASS**: s0=0.344m, s1=0.235m, s2=0.170m clearance
-- car_then_can: s0 CARLA timeout, s1-s2 killed (system memory pressure) — not completed
-- **Resume point**: car_then_can on rig A (hi_margin), seeds 0-2
+- **car_then_can 0/3 FAIL**: all collide with car at 40m (0.004-0.010m clearance)
+  - Car blueprint wider than cone, partially blocks lane; camera <30m detection + 0.66m margin = too late
+  - This scenario needs rig D (LiDAR+radar) — consistent with the key finding
+- **Resume point**: run car_then_can on rig D with v2 weights; consider wider-margin A weights for car scenarios

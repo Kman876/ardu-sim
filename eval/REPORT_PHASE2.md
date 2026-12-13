@@ -105,13 +105,17 @@ scenario geometry — RL cannot improve it.
 | parked_car | 0 | True | 0.344 | 8.36 |
 | parked_car | 1 | True | 0.235 | 8.65 |
 | parked_car | 2 | True | 0.170 | 8.61 |
-| car_then_can | 0 | — | — | — |
-| car_then_can | 1 | — | — | — |
-| car_then_can | 2 | — | — | — |
+| car_then_can | 0 | False | 0.010 (collision) | 9.12 |
+| car_then_can | 1 | False | 0.004 (collision) | 9.16 |
+| car_then_can | 2 | False | 0.009 (collision) | 9.23 |
 
 **parked_car: 3/3 PASS.** Clearance ranges 0.17–0.34m (tighter than single because
-the parked car blueprint is wider). car_then_can not completed: CARLA timeout on s0,
-background process killed on s1-s2 (system memory pressure).
+the parked car blueprint is wider).
+
+**car_then_can: 0/3 FAIL.** All collide with the car obstacle at 40m (offset -0.70m
+into the lane). The car blueprint is wider than a traffic cone and partially blocks the
+lane. Camera-only detection at <30m + eff_margin=0.66m leaves insufficient braking
+distance. This scenario requires rig D's LiDAR+radar for early detection.
 
 ## Key Finding
 
