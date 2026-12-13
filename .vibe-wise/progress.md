@@ -357,3 +357,11 @@ passed to `_bin3`. The progress note from 2026-11-20 was written before the fix.
   - Car blueprint wider than cone, partially blocks lane; camera <30m detection + 0.66m margin = too late
   - This scenario needs rig D (LiDAR+radar) — consistent with the key finding
 - **Resume point**: run car_then_can on rig D with v2 weights; consider wider-margin A weights for car scenarios
+
+### 2026-12-13 00:19 — Extended scenarios complete, hard stop
+- **D parked_car: 2/3 PASS** (s0=1.22m, s1=collision, s2=1.23m)
+- **D car_then_can: 0/3 FAIL** (all collide — BendyRuler can't pass large in-lane car)
+- **A car_then_can: 0/3 FAIL** (same — both rigs fail this scenario)
+- Key finding #2: car_then_can needs full stop, not pass — BendyRuler planning limit
+- Session paused, resumes Thu Dec 17 10 AM
+- **Resume point for Thu**: investigate car_then_can failure (need full-stop policy for blocked lane); D parked_car s1 flaky seed; consider Phase 3 scope

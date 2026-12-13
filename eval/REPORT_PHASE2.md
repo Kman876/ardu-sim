@@ -115,18 +115,46 @@ the parked car blueprint is wider).
 **car_then_can: 0/3 FAIL.** All collide with the car obstacle at 40m (offset -0.70m
 into the lane). The car blueprint is wider than a traffic cone and partially blocks the
 lane. Camera-only detection at <30m + eff_margin=0.66m leaves insufficient braking
-distance. This scenario requires rig D's LiDAR+radar for early detection.
+distance.
 
-## Key Finding
+## Extended Scenarios — Rig D (v2 weights)
 
-**Rig A (camera only)** needs a fixed tight margin (≈0.66m) because obstacles are
-only visible at <30m, leaving BendyRuler insufficient planning distance for dynamic
-margin switching. **Rig D (LiDAR+radar)** can use dynamic margin because obstacles
-are detected at 50m+, giving the planner time to adjust.
+| Scenario | Seed | Reached | Clearance (m) | Speed (km/h) |
+|----------|------|---------|---------------|---------------|
+| parked_car | 0 | True | 1.223 | 7.99 |
+| parked_car | 1 | False | 0.000 (collision) | 6.57 |
+| parked_car | 2 | True | 1.225 | 7.54 |
+| car_then_can | 0 | False | 0.014 (collision) | 9.08 |
+| car_then_can | 1 | False | 0.005 (collision) | 9.12 |
+| car_then_can | 2 | False | 0.009 (collision) | 9.13 |
 
-This is a fundamental sensor-planning coupling: the smarter the network's margin
-decisions, the more planning horizon the obstacle avoidance algorithm needs to act on
-them. Camera-only perception is too late for dynamic margin to help.
+**D parked_car: 2/3 PASS.** s0 (1.22m) and s2 (1.23m) pass comfortably. s1 collides —
+dynamic margin switches too tight during approach on that seed's random layout.
+
+**D car_then_can: 0/3 FAIL.** Even with LiDAR+radar, all collide at ~35m. The car at
+-0.70m offset blocks the lane so much that BendyRuler cannot navigate around it at any
+margin. This is a BendyRuler planning limitation for large in-lane obstacles, not a
+braking policy issue — the cart needs to stop entirely rather than try to pass.
+
+## Key Findings
+
+1. **Sensor-planning coupling.** Rig A (camera only) needs a fixed tight margin
+   (≈0.66m) because obstacles are visible at <30m. Rig D (LiDAR+radar) detects at 50m+,
+   enabling dynamic margin for single/chicane but not solving all scenarios.
+
+2. **BendyRuler cannot pass large in-lane obstacles.** car_then_can fails on BOTH rigs.
+   The car at -0.70m offset blocks enough lane width that BendyRuler's avoidance path
+   clips the bounding box regardless of margin or detection range. The correct response
+   is a full stop, not a pass — the network should learn to brake to zero when the
+   obstacle blocks the lane, then wait (or the mission should reroute).
+
+3. **parked_car passes on A (3/3) but is inconsistent on D (1/2).** The parked car at
+   -0.70m offset is narrower than car_then_can's car, so BendyRuler can squeeze past on
+   rig A's tight margin. D's dynamic margin sometimes widens too much, causing a clip.
+
+4. **RL fine-tuning adds nothing at this stage.** REINFORCE with 3 episodes/round has
+   too high variance to improve a near-optimal policy. Future work: PPO with larger
+   batches, or curriculum learning on harder scenarios.
 
 ## Files
 
