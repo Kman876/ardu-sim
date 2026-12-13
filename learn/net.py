@@ -142,7 +142,9 @@ class Net:
         """Full decision: (rec, own_speed) -> (speed_float, margin_scale_float)."""
         x = _normalise_tick(rec["dist"], rec["closing"], own_speed)
         out = self.forward(x)
-        return float(np.clip(out[0], 0.0, CRUISE)), float(np.clip(out[1], 0.0, 1.0))
+        speed = float(np.clip(out[0], 0.0, CRUISE))
+        ms = float(np.clip(out[1], 0.0, 1.0))
+        return speed, ms
 
     def target_speed(self, rec, own_speed):
         """Backward-compatible: returns speed only."""
@@ -491,14 +493,15 @@ def load_traces_v2(policy_paths, chicane_paths):
                 x = _normalise_tick(dist, closing, own_speed)
                 all_X.append(x)
                 all_speed.append(target / CRUISE)
-                # margin target: 0.95 when obstacles nearby, 0 when clear
+                # margin target: 0.95 for all chicane ticks (BendyRuler needs early warning)
                 nearest = min((d / 100.0 for d in dist if d < CLEAR), default=999.0)
-                if nearest < 30.0:
-                    all_margin.append(0.95)
-                    all_w.append(3.0)  # high weight for chicane-near-obstacle ticks
+                all_margin.append(0.95)
+                if nearest < 20.0:
+                    all_w.append(6.0)
+                elif nearest < 50.0:
+                    all_w.append(3.0)
                 else:
-                    all_margin.append(0.0)
-                    all_w.append(0.5)
+                    all_w.append(1.5)
             if len(all_speed) > ep_start:
                 episodes.append((os.path.basename(fpath) + "(chicane)", ep_start, len(all_speed)))
 

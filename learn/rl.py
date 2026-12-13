@@ -33,12 +33,24 @@ def run_episode(net, rig, scenario, seed, trace_path=None):
                        check=True, capture_output=True)
 
     trace_arg = f" --trace ~/ardu-sim/{trace_path}" if trace_path else ""
-    cmd = (f"cd ~/ardu-sim/sitl && flock -w 3000 ~/ardu-sim/carla.lock "
+    cmd = (f"cd ~/ardu-sim/sitl && flock -w 300 ~/ardu-sim/carla.lock "
            f"~/carla-env/bin/python run.py --rig {rig} --scenario {scenario} --seed {seed} "
            f"--brake net{trace_arg}")
-    r = subprocess.run([VM, cmd], capture_output=True, text=True, timeout=600)
-    lines = r.stdout.strip().split("\n")
-    result = json.loads(lines[-1])
+    try:
+        r = subprocess.run([VM, cmd], capture_output=True, text=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        return [], {"reached": False, "end_reason": "timeout", "min_clearance_m": -1,
+                    "avg_speed_kmh": 0, "collisions": 1}
+    stdout = r.stdout.strip()
+    if not stdout:
+        return [], {"reached": False, "end_reason": "no_output", "min_clearance_m": -1,
+                    "avg_speed_kmh": 0, "collisions": 1}
+    lines = stdout.split("\n")
+    try:
+        result = json.loads(lines[-1])
+    except json.JSONDecodeError:
+        return [], {"reached": False, "end_reason": "bad_json", "min_clearance_m": -1,
+                    "avg_speed_kmh": 0, "collisions": 1}
 
     if trace_path:
         r2 = subprocess.run([VM, f"cat ~/ardu-sim/{trace_path}"], capture_output=True)
