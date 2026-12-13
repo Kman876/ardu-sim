@@ -98,6 +98,21 @@ Every gradient update degraded chicane performance. REINFORCE with 3 episodes/ro
 has too high variance. The base hi_margin policy is already near-optimal for the
 scenario geometry — RL cannot improve it.
 
+## Extended Scenarios — Rig A (hi_margin)
+
+| Scenario | Seed | Reached | Clearance (m) | Speed (km/h) |
+|----------|------|---------|---------------|---------------|
+| parked_car | 0 | True | 0.344 | 8.36 |
+| parked_car | 1 | True | 0.235 | 8.65 |
+| parked_car | 2 | True | 0.170 | 8.61 |
+| car_then_can | 0 | — | — | — |
+| car_then_can | 1 | — | — | — |
+| car_then_can | 2 | — | — | — |
+
+**parked_car: 3/3 PASS.** Clearance ranges 0.17–0.34m (tighter than single because
+the parked car blueprint is wider). car_then_can not completed: CARLA timeout on s0,
+background process killed on s1-s2 (system memory pressure).
+
 ## Key Finding
 
 **Rig A (camera only)** needs a fixed tight margin (≈0.66m) because obstacles are
