@@ -29,7 +29,7 @@ CART_L, CART_W = 2.385, 1.2
 # Proximity range. Must match perception/rigs.py MAX_M/CLEAR: the sentinel is MAX_M*100 + 1 cm, and the
 # max_distance declared in OBSTACLE_DISTANCE must match or ArduPilot clips everything beyond it.
 PROX_MAX_M, PROX_CLEAR_CM = 100.0, 10001
-AUTO, ROVER_MODES = 10, {0: "MANUAL", 4: "HOLD", 10: "AUTO", 11: "RTL", 15: "GUIDED"}
+AUTO, ROVER_MODES = 10, {0: "MANUAL", 4: "HOLD", 10: "AUTO", 11: "RTL", 5: "LOITER", 15: "GUIDED"}
 
 
 def log(*a): print(*a, file=sys.stderr, flush=True)
@@ -130,13 +130,14 @@ def main():
                 extra = os.path.join(run_dir, "brake.parm")
                 with open(extra, "w") as f: f.write("AVOID_ENABLE 0\n")
                 defaults += "," + extra
+                import base_policy
                 if a.brake == "net":
                     from net import Net
                     brake_net = Net.load(os.path.join(HERE, "..", "learn", "weights.json"))
                     log("loaded neural braking policy (%d params)" % brake_net.n_params)
                 else:
-                    import base_policy
                     ratchet = base_policy.Ratchet()
+                blocked = base_policy.BlockedLane()  # full stop short of a blocked lane, both policies
             cmd = [AP_BIN, "--model", "JSON", "--speedup", "100", "--rate", str(round(1 / 0.005)), "--home", home,
                    "--defaults", defaults, "-w", "-I0"]
             br.live = False  # no world ticks while ArduPilot boots/arms (set True at AUTO)
@@ -180,6 +181,15 @@ def main():
                             pstate = "net ms=%.2f" % margin_scale
                         else:
                             want, pstate = ratchet.target_speed(rec, br.car.v, br.t)
+                        cap, why = blocked.cap(rec, br.car.v)
+                        if cap is not None and cap < want: want, pstate = cap, pstate + " " + why
+                        # Rover rejects DO_CHANGE_SPEED below 0.05 m/s (AR_WPNAV_SPEED_MIN) and keeps the last speed,
+                        # and HOLD only cuts throttle (the cart coasts), so a full stop is LOITER (5), which brakes to its
+                        # stopping point and holds it; resuming is AUTO (the mission resumes where it was).
+                        if blocked.stopped != st.get("held", False):
+                            st["held"] = blocked.stopped; log("blocked lane: %s at v=%.2f" % ("LOITER" if st["held"] else "resume AUTO", br.car.v))
+                        if st.get("held") and mode == AUTO: mav.mav.command_long_send(*tgt, 176, 0, 1, 5, 0, 0, 0, 0, 0)
+                        elif not st.get("held") and mode == 5: mav.mav.command_long_send(*tgt, 176, 0, 1, AUTO, 0, 0, 0, 0, 0)
                         if abs(want - last_speed) > 0.05:
                             mav.mav.command_long_send(*tgt, 178, 0, 0, want, -1, 0, 0, 0, 0)
                             last_speed = want
@@ -218,7 +228,7 @@ def main():
                     if reached_seq >= len(mission) - 1: st["reason"] = "mission complete"; break
                     if br.collisions: st["reason"] = "collision"; break
                     if br.t - st["t_auto"] >= a.time_limit: st["reason"] = "time limit"; break
-                    if mode is not None and mode != AUTO: st["reason"] = "left AUTO (%s)" % ROVER_MODES.get(mode, mode); break
+                    if mode is not None and mode != AUTO and not (mode == 5 and st.get("held") is not None): st["reason"] = "left AUTO (%s)" % ROVER_MODES.get(mode, mode); break
         x, y, _ = br.pose(); sim = br.t - st["t_auto"]; wall = time.time() - wall0
         fd = math.hypot(x - gx, y - gy)
         res.update(reached=fd <= 3.0 and br.collisions == 0, collisions=br.collisions,

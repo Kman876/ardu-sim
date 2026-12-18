@@ -304,6 +304,56 @@ class Ratchet:
         return want, st
 
 
+# Lower-bound width above which a thing cannot be a roadside prop (the can is 0.64 m) and BendyRuler
+# cannot get round it inside the road (car_then_can 2026-12-13: it steered at 5 m and hit the car).
+BLOCK_W = 1.2
+
+
+def lane_blocked(rec, own_speed):
+    """The in-path target if it is wide, not coming at us, and dead ahead of the cart's body, else None.
+
+    Dead ahead = some part of the wedge sits within cart_half of our centreline, so driving on means
+    contact. When BendyRuler is already swinging out (parked_car) the target slides off-centre first
+    and this stays None.
+    """
+    t = nearest_in_lane(rec, own_speed)
+    if t is None:
+        return None
+    rng, closing, width_m, i = t
+    if NSEC // 4 <= i < 3 * NSEC // 4:
+        return None                                   # behind us: already passed
+    if closing is not None and closing > own_speed + C["stationary_tol"]:
+        return None                                   # oncoming: state() already holds for it
+    if width_m - math.radians(5) * rng < BLOCK_W or abs(lateral_of(i, rng)) >= C["cart_half"]:
+        return None
+    return t
+
+
+class BlockedLane:
+    """Full stop short of a blocked lane, latched until the lane clears.
+
+    Caps at the stop envelope safe_speed(range), so the cart halts holdback_m short in its own lane.
+    Once halted it stays at 0 until no wide thing is in the path at all: an Ackermann cart at rest
+    cannot steer out, so the off-centre test must not release it.
+    """
+
+    def __init__(self):
+        self.stopped = False
+
+    def cap(self, rec, own_speed):
+        if self.stopped:
+            t = nearest_in_lane(rec, own_speed)
+            if t is not None and t[2] - math.radians(5) * t[0] >= BLOCK_W:
+                return 0.0, "blocked+stopped"
+            self.stopped = False                      # lane clear: resume
+        t = lane_blocked(rec, own_speed)
+        if t is None:
+            return None, ""
+        v = safe_speed(t[0])
+        self.stopped = v <= 0.05
+        return v, "blocked"
+
+
 # ---------- self-check ----------
 def _rec(pairs, closing=None, n=NSEC):
     r = {"dist": [CLEAR] * n, "height": [H_UNKNOWN] * n, "closing": [V_UNKNOWN] * n}
@@ -448,5 +498,16 @@ if __name__ == "__main__":
     r2 = Ratchet(hold_s=2.0)
     r2.target_speed(gone, 3.4, 0.0)
     assert r2.target_speed(near, 3.4, 0.5)[0] < 1.0
+
+    # blocked lane: a wide thing dead ahead -> envelope stop, latched until the path is clear
+    carwall = _rec([(71, 8.0), (0, 8.0), (1, 8.0), (70, 8.0)])     # ~2.8 m wide, straddling the centre
+    assert lane_blocked(carwall, 2.0) is not None
+    assert lane_blocked(_rec([(0, 8.0)]), 2.0) is None              # one sector: could be a can
+    bl = BlockedLane()
+    assert bl.cap(carwall, 2.0)[0] == safe_speed(8.0) and not bl.stopped
+    stop = _rec([(i, 4.4) for i in (69, 70, 71, 0, 1, 2)])
+    assert bl.cap(stop, 0.0) == (0.0, "blocked") and bl.stopped
+    assert bl.cap(stop, 0.0) == (0.0, "blocked+stopped")
+    assert bl.cap(_rec([]), 0.0) == (None, "") and not bl.stopped   # lane clears -> resume
 
     print("base_policy self-check ok (%d constants from rules/hug.pl)" % len(C))
