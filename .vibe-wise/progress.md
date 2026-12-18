@@ -1,5 +1,12 @@
 # Progress
 
+## PLAN — next sprint, Sat 2026-12-19 (queued 2026-12-18)
+
+1. Opus 5.5 driving-AI subagent tests the `--weights PATH` change in `sitl/run.py` in the sim: runs with and without `--weights`; default behaviour must be unchanged without `--weights`.
+2. If it works, keep the change. If not, revert `sitl/run.py` and record why in this file.
+3. Haiku 5.5 subagent commits, pushes to origin (private Kman876/ardu-sim) and runs the graphify save, as the usual close-out.
+4. Open items carried from 2026-12-18: parked_car clearance tighter after c15feb8 (s1 0.043 m, s2 0.041 m, both pass); rig D parked_car s1 collision; LOITER creep; D car_then_can s1-s2; weights.json decision.
+
 ## 2026-11-20 — Step 2 complete: baseline measured (rig D)
 
 6 episodes, current params (AVOID_MARGIN 2.5, OA_MARGIN_MAX 3.0). 0 collisions.
