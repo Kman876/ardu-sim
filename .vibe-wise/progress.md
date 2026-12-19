@@ -2,10 +2,12 @@
 
 ## PLAN — next sprint, Sat 2026-12-19 (queued 2026-12-18)
 
-1. Opus 5.5 driving-AI subagent tests the `--weights PATH` change in `sitl/run.py` in the sim: runs with and without `--weights`; default behaviour must be unchanged without `--weights`.
+Model change (user, 2026-12-19): from the Dec 19 sprint on, the driving-AI helper runs on Opus 5 at low effort, not Opus 5.5. If Opus 5 is not available, do not substitute another model; stop and report.
+
+1. Opus 5 (low effort) driving-AI subagent tests the `--weights PATH` change in `sitl/run.py` in the sim: runs with and without `--weights`; default behaviour must be unchanged without `--weights`.
 2. If it works, keep the change. If not, revert `sitl/run.py` and record why in this file.
 3. Haiku 5.5 subagent commits, pushes to origin (private Kman876/ardu-sim) and runs the graphify save, as the usual close-out.
-4. Open items carried from 2026-12-18: parked_car clearance tighter after c15feb8 (s1 0.043 m, s2 0.041 m, both pass); rig D parked_car s1 collision; LOITER creep; D car_then_can s1-s2; weights.json decision.
+4. Open items carried from 2026-12-18: parked_car clearance tighter after 5c372fe (s1 0.043 m, s2 0.041 m, both pass); rig D parked_car s1 collision; LOITER creep; D car_then_can s1-s2; weights.json decision.
 
 ## 2026-11-20 — Step 2 complete: baseline measured (rig D)
 
@@ -381,10 +383,10 @@ passed to `_bin3`. The progress note from 2026-11-20 was written before the fix.
 - Left as is on purpose. Decide later whether weights.json should be v2, hi_margin, or whether run.py
   should take a `--weights` path. Until then, runs needing v2 must load it from its own path, never by
   overwriting weights.json.
-- Code verified at c15feb8 (BlockedLane full stop); guest run.py/base_policy.py/scenarios.py/net.py md5 match host.
+- Code verified at 5c372fe (BlockedLane full stop); guest run.py/base_policy.py/scenarios.py/net.py md5 match host.
 
-### 2026-12-18 11:15-11:51 — c15feb8 (BlockedLane full stop) rerun on rig A + first rig D check
-Code: c15feb8 + one small change: `sitl/run.py --weights PATH` (default learn/weights.json) so v2 can be
+### 2026-12-18 11:15-11:51 — 5c372fe (BlockedLane full stop) rerun on rig A + first rig D check
+Code: 5c372fe + one small change: `sitl/run.py --weights PATH` (default learn/weights.json) so v2 can be
 loaded from its own file. Guest got a NEW file learn/weights_v2.json (md5 92d47f70); guest weights.json untouched
 (still hi_margin fc29369c). All runs `--brake net` under `flock ~/ardu-sim/carla.lock`. Traces + logs: traces/sprint1218/.
 
@@ -393,10 +395,10 @@ loaded from its own file. Guest got a NEW file learn/weights_v2.json (md5 92d47f
 | A parked_car s1 | hi_margin (live weights.json) | yes | 0 | 0.043 m | 8.67 km/h | BlockedLane cap fired 3 ticks at ~8 m (3.5 -> 1.35 m/s cmd) |
 | A parked_car s2 | hi_margin | yes | 0 | 0.041 m | 8.67 km/h | same, 3 blocked ticks |
 | A single s0 | hi_margin | yes | 0 | 0.104 m | 8.56 km/h | no blocked ticks; matches Dec 12 (0.102-0.132) |
-| A parked_car s1, PRE-c15feb8 run.py (98b0d69, eval copy run_pre_c15.py on guest) | hi_margin | yes | 0 | 0.342 m | 8.44 km/h | A/B control |
+| A parked_car s1, PRE-5c372fe run.py (98b0d69, eval copy run_pre_c15.py on guest) | hi_margin | yes | 0 | 0.342 m | 8.44 km/h | A/B control |
 | D car_then_can s0 | v2 via --weights | no (time limit, held) | 0 | 1.195 m | 1.01 km/h | LOITER at v=2.13, held 2.4 m short of the car. Was collision 0/3 on Dec 13 |
 
-**Finding: c15feb8 regresses parked_car on rig A.** Same car, same lateral (-0.70) in both parked_car (50 m) and
+**Finding: 5c372fe regresses parked_car on rig A.** Same car, same lateral (-0.70) in both parked_car (50 m) and
 car_then_can (40 m), so lane_blocked() fires on parked_car too. It releases after 3 ticks when BendyRuler swings
 out, but the brief slowdown changes the swing: clearance 0.342 m (pre) -> 0.043 m (post) on s1; s2 0.170 (Dec 12) -> 0.041.
 Still pass, no collision, but near-contact. Perception alone cannot tell the two scenarios apart (identical car
@@ -408,14 +410,14 @@ More results (same session, same setup):
 | run | weights | reached | collisions | min clearance | avg speed | notes |
 |---|---|---|---|---|---|---|
 | A chicane s0 | hi_margin | yes | 0 | 0.499 m | 7.78 km/h | no blocked ticks; matches Dec 12 (0.399-0.494) |
-| D parked_car s1 | v2 via --weights | no | 1 | 0.000 m | 5.55 km/h | the known flaky seed (collided Dec 13 too, pre-c15feb8) |
+| D parked_car s1 | v2 via --weights | no | 1 | 0.000 m | 5.55 km/h | the known flaky seed (collided Dec 13 too, pre-5c372fe) |
 
 D parked_car s1 detail: BendyRuler took the cart round the LEFT of the car (lateral -2.58 m, yaw ~-27 deg, along 53.2 m,
 car at 50 m / -0.70). BlockedLane latched LOITER twice (v=1.18, then v=0.16, one resume in between). In LOITER the cart
 crept at ~0.006 m/s into the car until contact at t=46.4 s. So on rig D the full-stop latch does not save this seed, and
 LOITER's own station-keeping creep is a contact path when the stop point is ~0 m from the obstacle. Not fixed.
 
-Summary of c15feb8 on this sprint: car_then_can now safe on rig D too (held 1.2 m short, 0 collisions, s0 only);
+Summary of 5c372fe on this sprint: car_then_can now safe on rig D too (held 1.2 m short, 0 collisions, s0 only);
 single and chicane unchanged on rig A; parked_car on rig A still passes but clearance collapses to ~0.04 m.
 
 ### 2026-12-18 11:51 — STOP POINT (sprint time box)
