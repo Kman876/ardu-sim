@@ -92,6 +92,8 @@ def main():
                     help="braking policy owns speed (DO_CHANGE_SPEED), simple avoidance disabled. "
                          "'base' (default) = learn/base_policy.py deterministic. "
                          "'net' = learn/net.py neural network (requires learn/weights.json).")
+    ap.add_argument("--weights", default=os.path.join(HERE, "..", "learn", "weights.json"),
+                    help="weights file for --brake net (default learn/weights.json)")
     a = ap.parse_args()
     random.seed(a.seed)  # the sim itself is deterministic; seed is recorded and passed to SITL (SIM noise is off)
     wall0 = time.time(); sc = S.SCENARIOS[a.scenario]
@@ -133,7 +135,7 @@ def main():
                 import base_policy
                 if a.brake == "net":
                     from net import Net
-                    brake_net = Net.load(os.path.join(HERE, "..", "learn", "weights.json"))
+                    brake_net = Net.load(a.weights)
                     log("loaded neural braking policy (%d params)" % brake_net.n_params)
                 else:
                     ratchet = base_policy.Ratchet()

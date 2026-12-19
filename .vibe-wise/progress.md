@@ -429,3 +429,26 @@ single and chicane unchanged on rig A; parked_car on rig A still passes but clea
   when BendyRuler has started a swing), then rerun A parked_car s0-s2 and A car_then_can s0-s2; (2) LOITER creep in
   D parked_car s1 (consider HOLD + zero speed once v<0.1, or a larger holdback for the latch); (3) D car_then_can s1-s2;
   (4) decide the weights.json question above.
+
+### 2026-12-19 — PLAN item 1 done: `--weights PATH` tested in the sim, KEPT
+Model: Opus 5 (low effort), as the Dec 19 plan requires. Runs on rig A, scenario single, seed 0,
+`--brake net`, all under `flock ~/ardu-sim/carla.lock`. Traces/logs: traces/sprint1219/.
+
+| run | run.py | flag | min clearance | sim s | avg speed | reached / collisions |
+|---|---|---|---|---|---|---|
+| A single s0 default | post-change (685c9393) | none | 0.112 m | 39.00 | 8.93 km/h | yes / 0 |
+| A single s0 prechange | HEAD 98b0d69 copy (d00d584c) | n/a | 0.093 m | 39.21 | 8.88 km/h | yes / 0 |
+| A single s0 v2flag | post-change | `--weights ../learn/weights_v2.json` | 1.064 m | 40.45 | 8.69 km/h | yes / 0 |
+
+- **Default unchanged.** Post-change without the flag matches the pre-change control: same 11554-param load from
+  learn/weights.json, same end_reason (goal), same dist_from_start (96.42 m), clearance 0.112 vs 0.093 m.
+  That spread is session jitter, not the change: the *same* post-change code gave 0.104 m / 8.56 km/h on Dec 18.
+  So rig A single s0 repeats to about +/-0.02 m clearance and +/-0.4 km/h across sessions, never bit-identical.
+- **The flag works.** v2 via `--weights` gave 1.064 m min clearance against ~0.09-0.11 m for the default
+  (hi_margin) weights — ~10x, far outside that jitter band, so a different policy really was loaded.
+- **Bad path fails loudly and early.** `--weights /tmp/does_not_exist.json` raises FileNotFoundError naming the
+  path, at Net.load before the cart drives. No silent fallback to weights.json.
+- Guest weights files untouched by all of this: weights.json still fc29369c (hi_margin), weights_v2.json 92d47f70.
+  The eval copy sitl/run_pre_weights.py was deleted from the guest after use.
+- **Decision: keep `sitl/run.py --weights`** (plan item 2, the "if it works" branch). Still uncommitted — the
+  close-out helper commits. Plan item 3 (commit/push/graphify save) is not mine; items in 4 are untouched.
