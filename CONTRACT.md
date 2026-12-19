@@ -1,0 +1,37 @@
+# ardu-sim contract (shared by leaf S = sitl/, leaf P = perception/, orchestrator = eval/)
+
+Goal: ArduPilot Rover (real firmware code, SITL build) drives the CARLA kart; compare 3 sensor rigs + a no-sensor baseline on the same obstacle scenarios. Nothing in the harness may peek at CARLA ground truth for obstacles (no world.get_actors distance lookups in perception).
+
+## Environment facts
+- CARLA 0.9.16 server in the KVM guest, CPU Vulkan (lavapipe), no GPU. Guest access from the host: `~/carla-vm/vmssh '<cmd>'` (stdin passes through, e.g. `~/carla-vm/vmssh 'cat > f' < localfile`). Guest python with carla: `~/carla-env/bin/python`. Guest: Ubuntu 24.04, 6 vCPU, 7 GB RAM (CARLA server already uses ~2.6 GB), ~11 GB free disk, internet works (NAT). `sudo` works in the guest. Host venv (numpy, scipy, pillow, matplotlib): ~/cart-asset/venv/bin/python; checks on the host call vmssh.
+- Host copy of source is the source of truth (~/ardu-sim/<leaf>/), deploy to guest ~/ardu-sim/<leaf>/ with vmssh. Guest workdir ~/ardu-sim (create it). Existing kart code: guest and host ~/campus-build (host /home/kaif/campus-build): kart.py (Kart class: Kart(host, port, spawn, cams, lidars, radar, fps, size, body="cart"); `k.step(throttle, steer, brake)` -> sensor dict + pose/speed/collision; k.car is a CartBody with k.car.anchor, a transform-able invisible actor that sensors attach to; collision = overlap with static props only), cart_body.py (kinematic bicycle model: wheelbase 1.632 m, R_MIN 2.9 m, 24 km/h cap, no reverse), cart_view.py, apply.sh (rebuilds campus scene). READ kart.py and cart_body.py first. CARLA world: x forward/y right/z up (UE left-handed), yaw degrees clockwise from above, metres.
+- The campus scene is already loaded and a parked display cart exists; `Kart(...)` destroys the parked cart (clear_parked) on creation and `close()` leaves nothing parked. Do NOT restart carla-server unless it has crashed. If you must, then run in the guest: `sudo systemctl restart carla-server; sleep 45; sh ~/campus-build/apply.sh 400` (restores the scene).
+- ONLY ONE client may tick CARLA (synchronous mode) at a time. Every guest command that creates Kart/ticks the world must be wrapped: `flock ~/ardu-sim/carla.lock <command>` (the other leaf's agent runs in parallel and uses the same server). Keep each locked run under ~10 minutes and always `close()` / reset synchronous mode in a finally block (Kart.close does this). Probe obstacles (props) you spawn must be destroyed afterwards. Put test obstacles far from the display scene or remove them; use role_name "ardusim_obstacle" so leftovers can be swept.
+- CPU is shared with the other agent: build ArduPilot with at most `-j3`. A rendered camera costs a lot on CPU Vulkan: use sensor_tick (e.g. 0.2 s) and small images (e.g. 160x120 or 128x96).
+
+## Interface between the leaves
+perception/rigs.py (leaf P, runs in the guest python, imports carla):
+```
+RIGS = {"none": ..., "A": ..., "B": ..., "C": ...}   # none = no sensors, all-clear output
+def make_rig(name, world, anchor, tick_dt) -> Rig
+class Rig:
+    name: str
+    counts: dict      # e.g. {"camera": 8, "ultrasonic": 0, "lidar": 0, "radar": 0}; measured, not hard-coded
+    actors: list      # the carla sensor actors it spawned (attached to `anchor`)
+    def on_tick(self, frame): ...          # call after world.tick() returned `frame`; drains sensor queues
+    def sectors_cm(self) -> list[int]      # 72 ints, sector i = [5i, 5i+5) deg clockwise from forward, centimetres,
+                                           # 65535 unknown/no data, 4001 clear (max range 40 m)
+    def destroy(self): ...
+```
+Max fused range 40 m (cameras/LiDAR/radar), ultrasonic 4.0 m. `none` rig returns [4001]*72 always.
+Rig sensor layouts (mounts relative to the anchor at the cart centre; cart is 2.385 long x 1.2 wide, canopy 1.85 m, bumper x=+1.19): A = 8 cameras around the cart (yaw every 45 deg); B = 6 cameras (yaw every 60 deg) + 10 ultrasonic (front 3, rear 3, 2 per side at bumper height ~0.35 m) + 1 forward radar; C = 4 cameras (yaw every 90 deg) + 4 LiDAR (front-left, front-right, rear-left, rear-right corners) + 2 radars (forward and yaw 180 rearward).
+
+sitl/ (leaf S): 
+- `sitl/bridge.py`: lockstep bridge between ArduPilot SITL (`--model JSON` UDP 9002) and Kart. Maps ArduPilot servo outputs to Kart.step(throttle, steer, brake) (steer -1..1 is full lock 34.5 deg front; cart has no reverse, so negative throttle = brake). Sends the JSON state (timestamp, imu gyro/accel, position NED m, attitude euler rad, velocity NED) from the CartBody pose. Handedness: UE (x fwd, y right, z up) -> NED (x, y, -z) keeps yaw numerically equal. Set SITL home so NED origin = the episode start.
+- `sitl/run.py --rig {none,A,B,C} --scenario {clear,single,chicane} [--seed N] [--out file.json]`: runs one episode end to end (start SITL, connect MAVLink, upload mission from the scenario's waypoints, arm, AUTO, feed rig.sectors_cm() into ArduPilot as OBSTACLE_DISTANCE messages at >=5 Hz sim time with PRX1_TYPE=2 (MAVLink proximity) and Rover obstacle avoidance enabled (try OA_TYPE=1 BendyRuler plus AVOID_ENABLE), stop at the goal or after the time limit or a collision) and prints ONE final JSON line: {"rig","scenario","seed","reached":bool,"collisions":int,"min_clearance_m":float|null,"sim_seconds":float,"wall_seconds":float,"avg_speed_kmh":float,"final_dist_to_goal_m":float,"ticks_per_s":float}. min_clearance_m = minimum distance between the cart footprint and any obstacle prop footprint using Python geometry from cart_body (not a sensor). Episode time limit: sim 120 s.
+- Scenarios (orchestrator-owned definitions live in sitl/scenarios.py and S implements them first so P and eval can use them): all run on one straight-ish stretch of campus road near spawn 0 (cart spawn 0 x=-30.5 y=280.9 yaw 9.6; find a road segment >= 120 m free of buildings/props in the lane using the CARLA map waypoints; if spawn 0 has none, choose another spawn point and document it). Goal = 100 m along the lane. `clear`: nothing. `single`: one static.prop.barrel-sized obstacle in the lane centre at 50 m (use static.prop.box03 / trashcan or similar, at least 0.6 m wide, 0.8 m tall). `chicane`: two such obstacles, 40 m and 65 m, alternating sides of the lane centre by 0.8 m so the cart must weave. Lane is the CARLA driving lane (width ~3.5 m); obstacles must leave at least 2.0 m free passage next to them.
+- The mission is 4 waypoints along the lane centre ending at the goal; Rover params: frame class rover Ackermann steering (servo1 steering, servo3 throttle), TURN_RADIUS 2.9, CRUISE_SPEED 3.5 m/s, WP_RADIUS 2, arming checks relaxed for SITL as needed (GPS from the JSON sim; EKF origin from the SITL home).
+Metrics that are reported honestly: what happens, not what is hoped. Do not tune the scenarios or the rigs just to make a rig look good; tune the shared ArduPilot params once for all rigs (same params for A/B/C and none).
+
+## Ownership
+S owns host ~/ardu-sim/sitl/** and guest ~/ardu-sim/ardupilot + ~/ardu-sim/sitl. P owns host ~/ardu-sim/perception/** and guest ~/ardu-sim/perception. Orchestrator owns ~/ardu-sim/eval/**, ~/ardu-sim/GATES.md, CONTRACT.md. Never edit another owner's files; if you need a change, state it in your final report. Do not run `gate-check --approve`; the orchestrator approves your check scripts after reading them. Do run each check script by hand and quote its output.
