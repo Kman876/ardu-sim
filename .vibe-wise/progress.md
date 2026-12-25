@@ -1,14 +1,14 @@
 # Progress
 
-## PLAN — next sprint, Sun 2026-12-20 (queued 2026-12-19)
+## PLAN — sprints Fri 2026-12-25 and Sat 2026-12-26
 
+- First job, before training: prove the crash fix (318808e) on rig D with weights_v2. Run car_then_can seed 2 first (the simulator died on it Dec 24), then car_then_can seeds 1 and 0, then parked_car seeds 1, 0 and 2. Pass = goal reached, 0 collisions and at least 0.5 m clearance on every run. If CARLA dies, restore the scene and retry that run once. If any run fails, find the cause before training. Purpose: the fix should work, then move on to training.
 - Rig D only (cameras, LiDAR and radar). The hardware choice is settled. No rig A runs and no sensor comparisons.
 - Sprints exist to train the network. Collect rig D driving data, then retrain from weights_v2 on that data: supervised first, then reinforcement training.
 - Save new weights to a new file. Never overwrite weights_v2.json.
 - Drive only the rig D runs needed to collect training data or to score the new weights against v2 on the same scenarios.
 - Model: Opus 5.6 at low effort.
-- Reporting, run by run: what was trained and on what data; validation loss; then each scoring run with goal reached, collisions and clearance, with v2 beside it; next problem last.
-- Do not start a sprint or a simulation until the user says so.
+- Reporting, run by run: what was trained and on what data; validation loss; then each scoring run with goal reached, collisions and clearance, with v2 beside it; next problem last. Write reports/<date>.md as each run finishes, so a cut-off sprint still leaves its results.
 
 ## 2026-11-20 — Step 2 complete: baseline measured (rig D)
 
