@@ -1,0 +1,27 @@
+{
+  "constants": {
+    "cart_half": 0.6,
+    "commit_far": 9.0,
+    "commit_near": 4.5,
+    "decide_range_m": 100.0,
+    "depth_tolerance": 0.3,
+    "design_decel": 1.5,
+    "gap_hi": 1.2,
+    "gap_lo": 0.5,
+    "holdback_m": 4.5,
+    "hug_gap": 1.0,
+    "lane_width": 3.35,
+    "margin": 1.92,
+    "max_gap": 2.0,
+    "obstacle_half": 0.32,
+    "reaction_s": 0.3,
+    "safety_floor": 0.3,
+    "slow_range_m": 60.0,
+    "speed_gap_1m": 6.94,
+    "speed_gap_squeeze": 1.4,
+    "speed_gap_tight": 4.47,
+    "stationary_tol": 0.25,
+    "tight_gap": 0.5
+  },
+  "hug_pl_sha256": "8778f0b55326ff7f3b2844e3ed97bc95fb59adda2eefbefdedd0e526b5f30618"
+}
