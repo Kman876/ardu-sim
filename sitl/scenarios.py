@@ -169,6 +169,22 @@ def kerb_quads(thick=0.5, side=-1):
     return out
 
 
+def next_wp(pos, pts, cur, blocked_rng=None):
+    """Index of the mission point to steer for, given the route `pts` (start first) and the current index.
+
+    A point the cart has gone past counts as done even if it went by outside WP_RADIUS; otherwise ArduPilot turns
+    round for it (rig D parked_car s1 looped back into the car it had just cleared). With `blocked_rng`, points short
+    of a wide thing that far ahead are done too: BendyRuler only looks as far as its destination, so a waypoint in
+    front of the thing hides it until there is no room left to steer. Route and own pose only; never skips the goal.
+    """
+    while cur < len(pts) - 1:
+        (ax, ay), (bx, by) = pts[cur - 1], pts[cur]
+        to_go = ((bx - pos[0]) * (bx - ax) + (by - pos[1]) * (by - ay)) / math.hypot(bx - ax, by - ay)
+        if to_go > (blocked_rng or 0.0): break
+        cur += 1
+    return cur
+
+
 def lane_frame(px, py, d=0):
     """(along, lateral) of a point relative to lane point d (lateral + = right)."""
     x, y, yaw = LANE[d]; r = math.radians(yaw)
@@ -264,6 +280,12 @@ def geometry_check():
     x2, y2, _ = lane_point(0, -1.0)                       # drifting left must close the gap, metre for metre
     s2 = ray_sectors(x2, y2, yaw, q)
     if abs(s2[54] - (s[54] - 100)) > 12: bad.append("kerb does not track the cart: %d cm" % s2[54])
+    pts = [(0, 0), (30, 0), (57, 0), (100, 0)]
+    if next_wp((29, 0), pts, 1) != 1 or next_wp((31, 0), pts, 1) != 2: bad.append("next_wp: a point must count as done once passed")
+    if next_wp((58, 3.8), pts, 2) != 3: bad.append("next_wp: a point passed wide must still count as done")
+    if next_wp((24, 0), pts, 1, 13.5) != 2: bad.append("next_wp: a point short of a blocker must be skipped")
+    if next_wp((34, 0), pts, 2, 13.5) != 2: bad.append("next_wp: a point beyond the blocker must be kept")
+    if next_wp((120, 0), pts, 3, 50) != 3: bad.append("next_wp: the goal must never be skipped")
     return bad
 
 

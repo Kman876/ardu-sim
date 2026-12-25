@@ -29,6 +29,8 @@ CART_L, CART_W = 2.385, 1.2
 # Proximity range. Must match perception/rigs.py MAX_M/CLEAR: the sentinel is MAX_M*100 + 1 cm, and the
 # max_distance declared in OBSTACLE_DISTANCE must match or ArduPilot clips everything beyond it.
 PROX_MAX_M, PROX_CLEAR_CM = 100.0, 10001
+PARK_V = 0.3         # m/s: a held cart slower than this gets the parking brake
+WIDE_HOLD_S = 5.0    # s the wide-thing margin outlives the last sighting: long enough to get alongside it
 AUTO, ROVER_MODES = 10, {0: "MANUAL", 4: "HOLD", 10: "AUTO", 11: "RTL", 5: "LOITER", 15: "GUIDED"}
 
 
@@ -149,6 +151,7 @@ def main():
                 except Exception: time.sleep(0.5)
             if mav is None: raise RuntimeError("no MAVLink on tcp 5760")
             mission = [to_latlon_e7(x0, y0, x0, y0)] + [to_latlon_e7(x, y, x0, y0) for x, y in sc["mission"]]
+            route = [(x0, y0)] + list(sc["mission"]); wp = 1
             armed = uploaded = False; mode = None; reached_seq = -1; next_prox = 0.0; next_try = 2.0; stext = []; next_log = 0.0
             tgt = (1, 1); sec, rec = [65535] * 72, None; last_speed = -1.0; pstate = ""
             trace = open(a.trace, "w") if a.trace else None
@@ -176,13 +179,15 @@ def main():
                     rec = rig.record() if hasattr(rig, "record") else None
                     sec = rec["dist"] if rec else rig.sectors_cm()
                     if fake: sec = [min(s, w) for s, w in zip(sec, ray_sectors(*br.pose(), fake, PROX_MAX_M, PROX_CLEAR_CM))]
-                    margin_scale = 0.0
+                    margin_scale, wide = 0.0, None
                     if a.brake and rec is not None and st["t_auto"] is not None:
                         if a.brake == "net":
                             want, margin_scale = brake_net.decide(rec, br.car.v)
                             pstate = "net ms=%.2f" % margin_scale
                         else:
                             want, pstate = ratchet.target_speed(rec, br.car.v, br.t)
+                        wide = base_policy.lane_blocked(rec, br.car.v)
+                        if wide: st["wide_until"] = br.t + WIDE_HOLD_S
                         cap, why = blocked.cap(rec, br.car.v)
                         if cap is not None and cap < want: want, pstate = cap, pstate + " " + why
                         # Rover rejects DO_CHANGE_SPEED below 0.05 m/s (AR_WPNAV_SPEED_MIN) and keeps the last speed,
@@ -190,6 +195,7 @@ def main():
                         # stopping point and holds it; resuming is AUTO (the mission resumes where it was).
                         if blocked.stopped != st.get("held", False):
                             st["held"] = blocked.stopped; log("blocked lane: %s at v=%.2f" % ("LOITER" if st["held"] else "resume AUTO", br.car.v))
+                        br.park = blocked.stopped and br.car.v < PARK_V
                         if st.get("held") and mode == AUTO: mav.mav.command_long_send(*tgt, 176, 0, 1, 5, 0, 0, 0, 0, 0)
                         elif not st.get("held") and mode == 5: mav.mav.command_long_send(*tgt, 176, 0, 1, AUTO, 0, 0, 0, 0, 0)
                         if abs(want - last_speed) > 0.05:
@@ -199,11 +205,18 @@ def main():
                     # margin_scale [0,1] → effective OA_MARGIN_MAX: lerp from 1.92 down to 0.6
                     MARGIN_HI, MARGIN_LO = 1.92, 0.60
                     eff_margin = MARGIN_HI - margin_scale * (MARGIN_HI - MARGIN_LO)
+                    if br.t < st.get("wide_until", 0.0):  # the net may ask for 0.66 m from the cart CENTRE = 0.06 m beside a car
+                        eff_margin = max(eff_margin, base_policy.C["cart_half"] + base_policy.C["tight_gap"])
                     if abs(eff_margin - st.get("last_margin", MARGIN_HI)) > 0.05:
                         for pname in [b"OA_MARGIN_MAX\x00\x00\x00", b"AVOID_MARGIN\x00\x00\x00\x00"]:
                             mav.mav.param_set_send(tgt[0], tgt[1], pname, eff_margin, 9)
                         st["last_margin"] = eff_margin
                         log("margin -> %.2f (ms=%.2f)" % (eff_margin, margin_scale))
+                    if st["t_auto"] is not None:
+                        wp = max(wp, reached_seq + 1); nxt = S.next_wp(br.pose()[:2], route, wp, wide and wide[0])
+                        if nxt > wp:
+                            log("waypoint %d -> %d (%s)" % (wp, nxt, "short of a wide thing" if wide else "passed wide"))
+                            wp = nxt; mav.mav.command_long_send(*tgt, 224, 0, wp, 0, 0, 0, 0, 0, 0)  # DO_SET_MISSION_CURRENT
                     mav.mav.obstacle_distance_send(int(br.t * 1e6), 0, sec, 5, 20, int(PROX_MAX_M * 100), 5.0, 0.0, mavutil.mavlink.MAV_FRAME_BODY_FRD)
                 if st["t_auto"] is None and br.t >= next_try:  # setup: mission, arm, AUTO (retried every 2 s sim)
                     next_try = br.t + 2.0
