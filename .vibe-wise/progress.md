@@ -2,18 +2,13 @@
 
 ## PLAN — next sprint, Sun 2026-12-20 (queued 2026-12-19)
 
-Model (user, 2026-12-19): the driving-AI helper runs on Opus 5 at low effort. If Opus 5 is not available, do not substitute another model; stop and report.
-Report format (user, 2026-12-19): lead with a "Cart performance" section (tables, comparison with the previous sprint, what changed); housekeeping last.
-Dec 19 closed the `--weights PATH` item: kept, default unchanged, v2 via flag 1.064 m vs 0.112 m.
-
-Go after the open problems, in this order. Each fix gets an A/B on multiple seeds (pre-fix vs post-fix, same seeds, under `flock ~/ardu-sim/carla.lock`). Change nothing else.
-
-1. parked_car clearance drop on rig A after 5c372fe (s1 0.043 m, s2 0.041 m vs 0.342 m before).
-2. Rig D parked_car s1 collision.
-3. LOITER creep, and rig D car_then_can stalling 2.4 m short of the car.
-4. Rig D car_then_can s1-s2.
-
-Close-out (Haiku 5.5): commits and graphify, done by the cron helper, not the sprint.
+- Rig D only (cameras, LiDAR and radar). The hardware choice is settled. No rig A runs and no sensor comparisons.
+- Sprints exist to train the network. Collect rig D driving data, then retrain from weights_v2 on that data: supervised first, then reinforcement training.
+- Save new weights to a new file. Never overwrite weights_v2.json.
+- Drive only the rig D runs needed to collect training data or to score the new weights against v2 on the same scenarios.
+- Model: Opus 5.6 at low effort.
+- Reporting, run by run: what was trained and on what data; validation loss; then each scoring run with goal reached, collisions and clearance, with v2 beside it; next problem last.
+- Do not start a sprint or a simulation until the user says so.
 
 ## 2026-11-20 — Step 2 complete: baseline measured (rig D)
 
