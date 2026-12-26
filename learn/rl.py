@@ -21,6 +21,7 @@ from constants import C
 
 VM = os.path.expanduser("~/carla-vm/vmssh")
 HERE = os.path.dirname(os.path.abspath(__file__))
+SIGMA = (0.05, 0.3)   # exploration noise on the two output logits: speed, margin
 
 
 def run_episode(net, rig, scenario, seed, trace_path=None):
@@ -29,13 +30,13 @@ def run_episode(net, rig, scenario, seed, trace_path=None):
     net.save(tmp_w)
 
     with open(tmp_w, "rb") as f:
-        subprocess.run([VM, "cat > ~/ardu-sim/learn/weights.json"], input=f.read(),
+        subprocess.run([VM, "cat > ~/ardu-sim/learn/weights_rl_tmp.json"], input=f.read(),
                        check=True, capture_output=True)
 
     trace_arg = f" --trace ~/ardu-sim/{trace_path}" if trace_path else ""
     cmd = (f"cd ~/ardu-sim/sitl && flock -w 300 ~/ardu-sim/carla.lock "
            f"~/carla-env/bin/python run.py --rig {rig} --scenario {scenario} --seed {seed} "
-           f"--brake net{trace_arg}")
+           f"--brake net --weights ../learn/weights_rl_tmp.json{trace_arg}")
     try:
         r = subprocess.run([VM, cmd], capture_output=True, text=True, timeout=600)
     except subprocess.TimeoutExpired:
@@ -97,26 +98,22 @@ def policy_gradient_update(net, episodes, lr=3e-4):
     advantages = advantages / std
 
     # Collect all states and per-state advantages
-    all_X, all_adv = [], []
+    all_X, all_push = [], []
     for (states, result, noise), adv in zip(episodes, advantages):
         for s in states:
             all_X.append(s)
-            all_adv.append(adv)
+            all_push.append(adv * noise / SIGMA)
 
     X = np.array(all_X)
-    adv = np.array(all_adv)
+    push = np.array(all_push)
     N = len(X)
     if N == 0:
         return 0.0
 
-    sig_out, zs, hs = net.forward_cache(X)
+    _, zs, hs = net.forward_cache(X)
 
-    # gradient: push outputs in direction of advantage
-    dl_dsig = np.zeros_like(sig_out)
-    dl_dsig[:, 0] = -adv / N
-    dl_dsig[:, 1] = -adv / N
-
-    dl_dz = dl_dsig * sig_out * (1.0 - sig_out)
+    # Move the output logits along the noise that did better than average and against the noise that did worse.
+    dl_dz = -push / N
 
     grads_W, grads_b = [None] * len(net.W), [None] * len(net.b)
     for i in range(len(net.W) - 1, -1, -1):
@@ -134,7 +131,7 @@ def policy_gradient_update(net, episodes, lr=3e-4):
     return float(np.mean(advantages ** 2))
 
 
-def add_exploration_noise(net, sigma_speed=0.05, sigma_margin=0.3):
+def add_exploration_noise(net, sigma_speed=SIGMA[0], sigma_margin=SIGMA[1]):
     rng = np.random.default_rng()
     noise = np.array([rng.normal(0, sigma_speed), rng.normal(0, sigma_margin)])
     net.b[-1] = net.b[-1] + noise
@@ -157,7 +154,7 @@ def rl_finetune(weights_path, rig, scenario, seeds, n_rounds=15, episodes_per_ro
             trace_path = f"traces/rl/rl_r{rnd}_e{ep}.csv"
 
             noisy_net = Net(weights=([W.copy() for W in net.W], [b.copy() for b in net.b]))
-            noise = add_exploration_noise(noisy_net, sigma_speed=0.05, sigma_margin=0.3)
+            noise = add_exploration_noise(noisy_net)
 
             states, result = run_episode(noisy_net, rig, scenario, seed, trace_path)
             ret = episode_return(result)
@@ -197,7 +194,23 @@ def rl_finetune(weights_path, rig, scenario, seeds, n_rounds=15, episodes_per_ro
     return net
 
 
+def _self_check():
+    """If the slower episode did better, an update must lower the speed output (and the reverse)."""
+    X = list(np.random.default_rng(0).uniform(0, 1, (20, 146)))
+    good = {"reached": True, "end_reason": "goal", "min_clearance_m": 1.0}
+    bad = {"reached": False, "end_reason": "collision"}
+    for sign in (-1, 1):
+        net = Net(); before = net.forward(np.array(X)).mean(axis=0)
+        noise = np.array([0.05, 0.3]) * sign
+        policy_gradient_update(net, [(X, good, noise), (X, bad, -noise)], lr=1e-3)
+        moved = net.forward(np.array(X)).mean(axis=0) - before
+        assert (moved * sign > 0).all(), (sign, moved)
+    print("rl update direction OK")
+
+
 if __name__ == "__main__":
+    if "--check" in sys.argv:
+        _self_check(); sys.exit(0)
     import argparse
     p = argparse.ArgumentParser()
     p.add_argument("--weights", default="learn/weights_v2.json")

@@ -547,20 +547,27 @@ def backward_v2(net, X, y_speed, y_margin, w):
 
 
 def train_v2(X, y_speed, y_margin, w, episodes, epochs=300, batch_size=512,
-             lr=1e-3, weight_decay=1e-4, verbose=True):
-    """Train with both speed and margin targets."""
+             lr=1e-3, weight_decay=1e-4, verbose=True, init=None, val_mask=None):
+    """Train with both speed and margin targets.
+
+    init: weights to start from (default learn/weights.json if present)
+    val_mask: (N,) True = held-out tick. Pass whole episodes: a random tick split leaks, because
+        neighbouring ticks are near-copies. The best epoch is then picked on held-out loss alone.
+    """
     rng = np.random.default_rng(0)
     perm = rng.permutation(len(y_speed))
     split = int(0.8 * len(y_speed))
     tr_idx, va_idx = perm[:split], perm[split:]
+    if val_mask is not None:
+        tr_idx, va_idx = np.flatnonzero(~val_mask), np.flatnonzero(val_mask)
 
     Xt, yst, ymt, wt = X[tr_idx], y_speed[tr_idx], y_margin[tr_idx], w[tr_idx]
     Xv, ysv, ymv, wv = X[va_idx], y_speed[va_idx], y_margin[va_idx], w[va_idx]
 
     net = Net()
     # initialise from supervised speed weights if available
-    wpath = os.path.join(os.path.dirname(os.path.abspath(__file__)), "weights.json")
-    if os.path.exists(wpath):
+    wpath = init or os.path.join(os.path.dirname(os.path.abspath(__file__)), "weights.json")
+    if init or os.path.exists(wpath):
         pretrained = Net.load(wpath)
         net.W = [W.copy() for W in pretrained.W]
         net.b = [b.copy() for b in pretrained.b]
@@ -606,7 +613,7 @@ def train_v2(X, y_speed, y_margin, w, episodes, epochs=300, batch_size=512,
                 net.b[i] -= lr * (mb_[i] / bc1) / (np.sqrt(vb_[i] / bc2) + eps_adam)
 
         val_loss, _, _ = backward_v2(net, Xv, ysv, ymv, wv)
-        sp = safety_penalty(net, Xv)
+        sp = safety_penalty(net, Xv) if val_mask is None else 0.0
         total_val = val_loss + sp
 
         if total_val < best_val:
@@ -628,6 +635,25 @@ def train_v2(X, y_speed, y_margin, w, episodes, epochs=300, batch_size=512,
     if verbose:
         print(f"Done v2: best val+safety={best_val:.6f} in {time.time() - t0:.1f}s")
     return net
+
+
+def load_finetune(files, teacher, step=20):
+    """Traces -> (X, y_speed, y_margin, w, episodes) for fine-tuning `teacher`.
+
+    Speed target = Ratchet base policy over the full trace; margin target = the teacher's own margin, so
+    only the speed output is asked to change. Rows are logged at 200 Hz but the sensors feed the net at
+    10 Hz, so every `step`th row is kept. Ticks where the expert brakes are rare and count 4x.
+    """
+    X, y, w, episodes = load_traces(files)
+    keep, eps = [], []
+    for name, a, b in episodes:
+        idx = [i for i in range(a, b, step) if X[i, 144] * SPEED_SCALE > 0.05]     # parked ticks teach nothing
+        eps.append((name, len(keep), len(keep) + len(idx)))
+        keep += idx
+    X, y, w = X[keep], y[keep], w[keep]
+    w = np.where(y * CRUISE < 3.0, 4.0 * w, w)
+    return X, y, teacher.forward(X)[:, 1], w, eps
+
 
 if __name__ == "__main__":
     if "--check" in sys.argv:
@@ -688,7 +714,29 @@ if __name__ == "__main__":
         net.save(wpath)
         print(f"Saved v2 weights to {wpath}")
 
+    elif "--finetune" in sys.argv:
+        # net.py --finetune <init.json> <new_out.json> <trace.csv...>   seed 2 episodes (_s2) are held out
+        init, out, *files = sys.argv[sys.argv.index("--finetune") + 1:]
+        if os.path.exists(out):
+            sys.exit("%s exists: refusing to overwrite weights" % out)
+        X, ys, ym, w, episodes = load_finetune(files, Net.load(init))
+        val = np.zeros(len(ys), bool)
+        for name, a, b in episodes:
+            val[a:b] = "_s2" in name
+        assert val.any() and not val.all(), "need both seed 2 and other seeds"
+        print("train episodes:", [e[0] for e in episodes if "_s2" not in e[0]], "held out:", [e[0] for e in episodes if "_s2" in e[0]])
+        net = train_v2(X, ys, ym, w, episodes, epochs=160, batch_size=128, lr=3e-4, init=init, val_mask=val)
+
+        def report(tag, n):
+            o = n.forward(X[val]); e = o[:, 0] - ys[val] * CRUISE; brake = ys[val] * CRUISE < 3.0
+            print("%s held-out: loss=%.5f speed rmse=%.3f rmse when braking=%.3f worst overspeed=%.2f m/s margin rmse=%.3f" % (
+                tag, backward_v2(n, X[val], ys[val], ym[val], w[val])[0], np.sqrt((e ** 2).mean()),
+                np.sqrt((e[brake] ** 2).mean()), e.max(), np.sqrt(((o[:, 1] - ym[val]) ** 2).mean())))
+        report("init", Net.load(init)); report("new ", net)
+        net.save(out)
+        print("saved", out)
+
     else:
-        print("usage: net.py --check | --train <paths...> | --train-v2 <policy_dir> <chicane_dir> | --eval <trace.csv>")
+        print("usage: net.py --check | --train <paths...> | --train-v2 <policy_dir> <chicane_dir> | --eval <trace.csv> | --finetune <init> <out> <traces...>")
 
 

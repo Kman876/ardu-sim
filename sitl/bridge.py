@@ -30,6 +30,7 @@ class Bridge:
         self.t, self.since_tick, self.ticks, self.frame_count, self.reply = 0.0, 0.0, 0, -1, None
         self.prev_v, self.prev_th, self.collisions, self.peak_ms = self.car.v, self.car.th, 0, 0.0
         self.cmd, self.frame, self.live = (0.0, 0.0, 0.0), None, True
+        self.park = False  # parking brake: full brake whatever ArduPilot asks (LOITER alone creeps up to 1 m)
 
     def step(self, timeout=10.0):
         """Serve one servo packet. Returns False if ArduPilot sent nothing for `timeout` wall seconds."""
@@ -47,7 +48,7 @@ class Bridge:
         return True
 
     def _physics(self, steer, thr):
-        self.cmd = (max(thr, 0.0), steer, max(-thr, 0.0))
+        self.cmd = (0.0, steer, 1.0) if self.park else (max(thr, 0.0), steer, max(-thr, 0.0))
         was = self.car.collided
         self.car.apply_control(*self.cmd); self.car.advance(DT)
         if self.car.collided and not was: self.collisions += 1
