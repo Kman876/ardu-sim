@@ -1,0 +1,30 @@
+--- a/learn/base_policy.py
++++ b/learn/base_policy.py
+@@ -324,7 +324,7 @@
+         return None                                   # behind us: already passed
+     if closing is not None and closing > own_speed + C["stationary_tol"]:
+         return None                                   # oncoming: state() already holds for it
+-    if width_m - math.radians(5) * rng < BLOCK_W or abs(lateral_of(i, rng)) >= C["cart_half"]:
++    if width_m - 2 * math.radians(5) * rng < BLOCK_W or abs(lateral_of(i, rng)) >= C["cart_half"]:
+         return None
+     return t
+ 
+--- a/sitl/scenarios.py
++++ b/sitl/scenarios.py
+@@ -62,6 +62,7 @@
+     if GOAL_DIST not in dists:
+         dists.append(GOAL_DIST)
+     return tuple(dists)
++WP_GRACE_M = 3.0
+ TIME_LIMIT_S = 120.0
+ MIN_PASSAGE_M = 2.0
+ 
+@@ -180,7 +181,7 @@
+     while cur < len(pts) - 1:
+         (ax, ay), (bx, by) = pts[cur - 1], pts[cur]
+         to_go = ((bx - pos[0]) * (bx - ax) + (by - pos[1]) * (by - ay)) / math.hypot(bx - ax, by - ay)
+-        if to_go > (blocked_rng or 0.0): break
++        if to_go > (blocked_rng or -WP_GRACE_M): break
+         cur += 1
+     return cur
+ 
